@@ -363,6 +363,20 @@ function docToProfile(snap: DocumentSnapshot<DocumentData>): UserProfile {
   } as UserProfile;
 }
 
+/**
+ * Fill in each activity's `creator_name` from its author's current profile, so
+ * the name shows even on activities saved without one and follows renames. The
+ * stored name is kept when the profile cannot be read.
+ */
+async function withCreatorNames(activities: Activity[]): Promise<Activity[]> {
+  const profiles = await fetchUserProfiles(activities.map(a => a.created_by));
+  const names = new Map(profiles.map(p => [p.id, p.full_name?.trim()]));
+  return activities.map(a => {
+    const name = names.get(a.created_by) || a.creator_name;
+    return name ? { ...a, creator_name: name } : a;
+  });
+}
+
 // ─── Activities ───────────────────────────────────────────────────────────────
 
 export async function fetchActivities(
@@ -409,7 +423,7 @@ export async function fetchActivities(
   // The parameter is kept because it still scopes the React Query cache.
 
   return {
-    data: activities,
+    data: await withCreatorNames(activities),
     count: activities.length,
     hasMore: snapshot.docs.length === PAGE_SIZE,
   };
@@ -450,7 +464,8 @@ export async function fetchActivity(id: string): Promise<Activity> {
 
   const snap = await getDoc(doc(db, 'activities', id));
   if (!snap.exists()) throw new Error('Activity not found');
-  return docToActivity(snap);
+  const [activity] = await withCreatorNames([docToActivity(snap)]);
+  return activity;
 }
 
 export async function searchActivities(
@@ -489,7 +504,7 @@ export async function searchActivities(
 
   // Not filtered by language, for the same reason as the feed above.
 
-  return results.slice(0, 20);
+  return withCreatorNames(results.slice(0, 20));
 }
 
 export async function createActivity(activity: Partial<Activity>): Promise<Activity> {
@@ -509,8 +524,11 @@ export async function createActivity(activity: Partial<Activity>): Promise<Activ
   // Firestore rejects undefined values — strip them recursively before writing
   const cleaned = stripUndefined(activity);
 
+  const creatorName = cleaned.creator_name ?? user.displayName ?? undefined;
+
   const docRef = await addDoc(collection(db, 'activities'), {
     ...cleaned,
+    ...(creatorName ? { creator_name: creatorName } : {}),
     created_by: user.uid,
     is_published: true,
     download_count: 0,
@@ -986,15 +1004,20 @@ export const MY_ACTIVITIES_KEY = ['activities', 'mine'] as const;
 export async function fetchUserActivities(userId: string): Promise<Activity[]> {
   if (IS_DEMO) return MOCK_ACTIVITIES.filter(a => a.created_by === 'demo-user-001');
 
+  // Firestore rules let only the author read unpublished activities, and they
+  // reject a whole query that could return one. So for anyone else's profile,
+  // ask for published activities only, or the list comes back empty.
+  const own = auth.currentUser?.uid === userId;
   const snapshot = await getDocs(
     query(
       collection(db, 'activities'),
       where('created_by', '==', userId),
+      ...(own ? [] : [where('is_published', '==', true)]),
       orderBy('created_at', 'desc'),
     ),
   );
 
-  return snapshot.docs.map(docToActivity);
+  return withCreatorNames(snapshot.docs.map(docToActivity));
 }
 
 // ─── Auth ─────────────────────────────────────────────────────────────────────

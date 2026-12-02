@@ -63,10 +63,11 @@ const CATEGORY_ICONS: Record<string, string> = {
 // ─── Activity Card ─────────────────────────────────────────────────────────────
 
 const ActivityCard = React.memo(({
-  item, onPress, lang, displayTitle, displayDesc,
+  item, onPress, onAuthorPress, lang, displayTitle, displayDesc,
 }: {
   item: Activity;
   onPress: () => void;
+  onAuthorPress: () => void;
   lang: string;
   displayTitle: string;
   displayDesc: string;
@@ -126,6 +127,18 @@ const ActivityCard = React.memo(({
             <Ionicons name="people-outline" size={12} color="#718096" />
             <Text style={styles.tagText}>{t('ages', lang)} {item.min_age}+</Text>
           </View>
+          {!!item.creator_name && (
+            <TouchableOpacity
+              style={[styles.tag, styles.authorTag]}
+              onPress={onAuthorPress}
+              disabled={!item.created_by}
+              hitSlop={8}
+              activeOpacity={0.6}
+            >
+              <Ionicons name="person-outline" size={12} color="#718096" />
+              <Text style={styles.tagText} numberOfLines={1}>{item.creator_name}</Text>
+            </TouchableOpacity>
+          )}
         </View>
       </View>
     </TouchableOpacity>
@@ -345,6 +358,12 @@ export default function HomeScreen({ navigation }: { navigation: any }) {
                 activity: item,
               })
             }
+            onAuthorPress={() =>
+              navigation.navigate('EducatorProfile', {
+                userId: item.created_by,
+                name: item.creator_name,
+              })
+            }
           />
         )}
         ListHeaderComponent={renderListHeader}
@@ -531,6 +550,7 @@ const styles = StyleSheet.create({
   cardDesc: { fontSize: 13, color: '#4A5568', lineHeight: 19, marginBottom: 10 },
   cardTags: { flexDirection: 'row', gap: 12 },
   tag: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  authorTag: { flexShrink: 1 },
   tagText: { fontSize: 12, color: '#718096' },
   loadingFooter: { paddingVertical: 20, alignItems: 'center' },
   empty: { alignItems: 'center', paddingTop: 60, paddingHorizontal: 32 },
