@@ -66,8 +66,10 @@ const ActivityCard = React.memo(({
   item, onPress, onAuthorPress, lang, displayTitle, displayDesc,
 }: {
   item: Activity;
-  onPress: () => void;
-  onAuthorPress: () => void;
+  // Take the activity rather than closing over it, so the screen can pass the
+  // same functions to every card and React.memo can skip unchanged cards.
+  onPress: (item: Activity) => void;
+  onAuthorPress: (item: Activity) => void;
   lang: string;
   displayTitle: string;
   displayDesc: string;
@@ -76,7 +78,7 @@ const ActivityCard = React.memo(({
   const icon = CATEGORY_ICONS[item.category ?? ''] ?? 'bulb-outline';
 
   return (
-    <TouchableOpacity style={styles.card} onPress={onPress} activeOpacity={0.9}>
+    <TouchableOpacity style={styles.card} onPress={() => onPress(item)} activeOpacity={0.9}>
       {item.featured_image_url ? (
         <View style={styles.cardThumbnail}>
           <Image source={{ uri: item.featured_image_url }} style={StyleSheet.absoluteFill} resizeMode="cover" />
@@ -130,7 +132,7 @@ const ActivityCard = React.memo(({
           {!!item.creator_name && (
             <TouchableOpacity
               style={[styles.tag, styles.authorTag]}
-              onPress={onAuthorPress}
+              onPress={() => onAuthorPress(item)}
               disabled={!item.created_by}
               hitSlop={8}
               activeOpacity={0.6}
@@ -240,6 +242,28 @@ export default function HomeScreen({ navigation }: { navigation: any }) {
   const currentLangLabel =
     LANGUAGES.find((l) => l.code === selectedLang)?.label ?? 'English';
 
+  const openActivity = useCallback(
+    (item: Activity) => navigation.navigate('ActivityDetail', { activityId: item.id, activity: item }),
+    [navigation],
+  );
+  const openAuthor = useCallback(
+    (item: Activity) => navigation.navigate('EducatorProfile', { userId: item.created_by, name: item.creator_name }),
+    [navigation],
+  );
+  const renderCard = useCallback(
+    ({ item }: { item: Activity }) => (
+      <ActivityCard
+        item={item}
+        lang={selectedLang}
+        displayTitle={translatedCards[item.id]?.title ?? item.title}
+        displayDesc={translatedCards[item.id]?.description ?? item.description}
+        onPress={openActivity}
+        onAuthorPress={openAuthor}
+      />
+    ),
+    [selectedLang, translatedCards, openActivity, openAuthor],
+  );
+
   const renderListHeader = useCallback(
     () => (
       <View style={styles.sectionHeader}>
@@ -346,26 +370,7 @@ export default function HomeScreen({ navigation }: { navigation: any }) {
       <FlatList
         data={filtered}
         keyExtractor={(item) => item.id}
-        renderItem={({ item }) => (
-          <ActivityCard
-            item={item}
-            lang={selectedLang}
-            displayTitle={translatedCards[item.id]?.title ?? item.title}
-            displayDesc={translatedCards[item.id]?.description ?? item.description}
-            onPress={() =>
-              navigation.navigate('ActivityDetail', {
-                activityId: item.id,
-                activity: item,
-              })
-            }
-            onAuthorPress={() =>
-              navigation.navigate('EducatorProfile', {
-                userId: item.created_by,
-                name: item.creator_name,
-              })
-            }
-          />
-        )}
+        renderItem={renderCard}
         ListHeaderComponent={renderListHeader}
         contentContainerStyle={styles.list}
         onEndReached={() => { if (hasNextPage) fetchNextPage(); }}
